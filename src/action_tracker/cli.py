@@ -1,0 +1,76 @@
+"""命令列介面（Change 001）：add / list / status / delete。"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .models import STATUSES, TransitionError, ValidationError
+from .store import DEFAULT_DATA_PATH, ActionItemStore, ItemNotFoundError
+
+STATUS_LABELS = {"todo": "待辦", "in_progress": "進行中", "done": "完成"}
+
+
+def format_item(item) -> str:
+    meeting = f"（{item.meeting}）" if item.meeting else ""
+    return (
+        f"#{item.id} [{STATUS_LABELS[item.status]}] {item.title}{meeting}"
+        f"｜負責人：{item.owner}｜期限：{item.due_date}"
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="action-tracker", description="會議行動項目追蹤系統"
+    )
+    parser.add_argument(
+        "--data", default=str(DEFAULT_DATA_PATH), help="資料檔路徑"
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_add = sub.add_parser("add", help="新增行動項目")
+    p_add.add_argument("--title", required=True)
+    p_add.add_argument("--owner", required=True)
+    p_add.add_argument("--due", required=True, help="期限 YYYY-MM-DD")
+    p_add.add_argument("--meeting", default="")
+
+    p_list = sub.add_parser("list", help="列出行動項目")
+    p_list.add_argument("--status", choices=STATUSES, default=None)
+
+    p_status = sub.add_parser("status", help="更新行動項目狀態")
+    p_status.add_argument("id", type=int)
+    p_status.add_argument("new_status", choices=STATUSES)
+
+    p_delete = sub.add_parser("delete", help="刪除行動項目")
+    p_delete.add_argument("id", type=int)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    store = ActionItemStore(args.data)
+    try:
+        if args.command == "add":
+            item = store.add(args.title, args.owner, args.due, args.meeting)
+            print(f"已新增 {format_item(item)}")
+        elif args.command == "list":
+            items = store.list_items(status=args.status)
+            if not items:
+                print("（沒有符合的行動項目）")
+            for item in items:
+                print(format_item(item))
+        elif args.command == "status":
+            item = store.update_status(args.id, args.new_status)
+            print(f"已更新 {format_item(item)}")
+        elif args.command == "delete":
+            store.delete(args.id)
+            print(f"已刪除 #{args.id}")
+    except (ValidationError, TransitionError, ItemNotFoundError) as exc:
+        print(f"錯誤：{exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
