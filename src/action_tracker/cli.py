@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import date, datetime
+from pathlib import Path
 
 from .models import STATUSES, TransitionError, ValidationError
+from .report import weekly_report
 from .store import DEFAULT_DATA_PATH, ActionItemStore, ItemNotFoundError
 
 STATUS_LABELS = {"todo": "待辦", "in_progress": "進行中", "done": "完成"}
@@ -57,6 +60,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_delete = sub.add_parser("delete", help="刪除行動項目")
     p_delete.add_argument("id", type=int)
 
+    p_search = sub.add_parser("search", help="關鍵字搜尋（標題／負責人／會議）")
+    p_search.add_argument("keyword")
+
+    p_report = sub.add_parser("report", help="匯出 Markdown 週報")
+    p_report.add_argument("--days", type=int, default=7, help="即將到期天數範圍")
+    p_report.add_argument("--output", default=None, help="輸出檔案路徑（預設印出）")
+    p_report.add_argument(
+        "--today", default=None, help="以指定日期為今天（YYYY-MM-DD）"
+    )
+
     return parser
 
 
@@ -84,6 +97,24 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "delete":
             store.delete(args.id)
             print(f"已刪除 #{args.id}")
+        elif args.command == "search":
+            items = store.search(args.keyword)
+            if not items:
+                print("（沒有符合的行動項目）")
+            for item in items:
+                print(format_item(item))
+        elif args.command == "report":
+            today = (
+                datetime.strptime(args.today, "%Y-%m-%d").date()
+                if args.today
+                else date.today()
+            )
+            text = weekly_report(store, today=today, days=args.days)
+            if args.output:
+                Path(args.output).write_text(text, encoding="utf-8")
+                print(f"週報已寫入 {args.output}")
+            else:
+                print(text)
     except (ValidationError, TransitionError, ItemNotFoundError) as exc:
         print(f"錯誤：{exc}", file=sys.stderr)
         return 1

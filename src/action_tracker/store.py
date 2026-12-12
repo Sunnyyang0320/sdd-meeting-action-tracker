@@ -122,6 +122,20 @@ class ActionItemStore:
                 return item
         raise ItemNotFoundError(f"找不到編號 {item_id} 的行動項目")
 
+    def search(self, keyword: str) -> list[ActionItem]:
+        """關鍵字搜尋（Change 003）：不分大小寫比對標題／負責人／會議。"""
+        if not keyword or not keyword.strip():
+            raise ValidationError("搜尋關鍵字不可為空")
+        needle = keyword.strip().lower()
+        hits = [
+            i
+            for i in self._items
+            if needle in i.title.lower()
+            or needle in i.owner.lower()
+            or needle in i.meeting.lower()
+        ]
+        return sorted(hits, key=lambda i: (i.due_date, i.id))
+
     def update_status(self, item_id: int, new_status: str) -> ActionItem:
         item = self.get(item_id)
         item.transition_to(new_status)  # 不合法時拋出 TransitionError
