@@ -11,11 +11,16 @@ from .store import DEFAULT_DATA_PATH, ActionItemStore, ItemNotFoundError
 STATUS_LABELS = {"todo": "待辦", "in_progress": "進行中", "done": "完成"}
 
 
-def format_item(item) -> str:
+def format_item(item, today=None) -> str:
     meeting = f"（{item.meeting}）" if item.meeting else ""
+    flag = ""
+    if item.is_overdue(today):
+        flag = f" ⚠️ 逾期 {item.days_overdue(today)} 天"
+    elif item.is_due_today(today):
+        flag = " ⏰ 今日到期"
     return (
         f"#{item.id} [{STATUS_LABELS[item.status]}] {item.title}{meeting}"
-        f"｜負責人：{item.owner}｜期限：{item.due_date}"
+        f"｜負責人：{item.owner}｜期限：{item.due_date}{flag}"
     )
 
 
@@ -36,6 +41,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_list = sub.add_parser("list", help="列出行動項目")
     p_list.add_argument("--status", choices=STATUSES, default=None)
+    p_list.add_argument("--owner", default=None, help="只看某位負責人")
+    p_list.add_argument(
+        "--overdue", action="store_true", help="只看逾期未完成項目"
+    )
+    p_list.add_argument(
+        "--due-within", type=int, default=None, metavar="N",
+        help="只看未來 N 天內到期的未完成項目",
+    )
 
     p_status = sub.add_parser("status", help="更新行動項目狀態")
     p_status.add_argument("id", type=int)
@@ -55,7 +68,12 @@ def main(argv: list[str] | None = None) -> int:
             item = store.add(args.title, args.owner, args.due, args.meeting)
             print(f"已新增 {format_item(item)}")
         elif args.command == "list":
-            items = store.list_items(status=args.status)
+            items = store.list_items(
+                status=args.status,
+                owner=args.owner,
+                overdue_only=args.overdue,
+                due_within_days=args.due_within,
+            )
             if not items:
                 print("（沒有符合的行動項目）")
             for item in items:

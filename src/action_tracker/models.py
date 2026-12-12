@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 STATUSES = ("todo", "in_progress", "done")
 
@@ -64,6 +64,27 @@ class ActionItem:
                 f"不允許由 {self.status} 轉為 {new_status}"
             )
         self.status = new_status
+
+    # -- 逾期判斷（Change 002） ------------------------------------------
+
+    @property
+    def due(self) -> date:
+        return datetime.strptime(self.due_date, "%Y-%m-%d").date()
+
+    def is_overdue(self, today: date | None = None) -> bool:
+        """未完成且期限嚴格早於今天者為逾期；done 永遠不算逾期。"""
+        if self.status == "done":
+            return False
+        return self.due < (today or date.today())
+
+    def days_overdue(self, today: date | None = None) -> int:
+        """逾期天數；未逾期回傳 0。"""
+        if not self.is_overdue(today):
+            return 0
+        return ((today or date.today()) - self.due).days
+
+    def is_due_today(self, today: date | None = None) -> bool:
+        return self.status != "done" and self.due == (today or date.today())
 
     def to_dict(self) -> dict:
         return {

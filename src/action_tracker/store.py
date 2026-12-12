@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from datetime import date, timedelta
 from pathlib import Path
 
 from .models import ActionItem, TransitionError, ValidationError
@@ -74,13 +75,46 @@ class ActionItemStore:
         self._save()
         return item
 
-    def list_items(self, status: str | None = None) -> list[ActionItem]:
+    def list_items(
+        self,
+        status: str | None = None,
+        owner: str | None = None,
+        overdue_only: bool = False,
+        due_within_days: int | None = None,
+        today: date | None = None,
+    ) -> list[ActionItem]:
+        """列出項目；各篩選條件以 AND 組合，結果依期限由近到遠排序。
+
+        due_within_days=N 表示期限落在 [today, today+N] 的未完成項目。
+        """
+        today = today or date.today()
         items = self._items
         if status is not None:
             if status not in ("todo", "in_progress", "done"):
                 raise ValidationError(f"未知狀態：{status!r}")
             items = [i for i in items if i.status == status]
+        if owner is not None:
+            items = [i for i in items if i.owner == owner.strip()]
+        if overdue_only:
+            items = [i for i in items if i.is_overdue(today)]
+        if due_within_days is not None:
+            if due_within_days < 0:
+                raise ValidationError("due_within_days 不可為負數")
+            horizon = today + timedelta(days=due_within_days)
+            items = [
+                i
+                for i in items
+                if i.status != "done" and today <= i.due <= horizon
+            ]
         return sorted(items, key=lambda i: (i.due_date, i.id))
+
+    def overdue_items(self, today: date | None = None) -> list[ActionItem]:
+        return self.list_items(overdue_only=True, today=today)
+
+    def due_soon(
+        self, days: int = 7, today: date | None = None
+    ) -> list[ActionItem]:
+        return self.list_items(due_within_days=days, today=today)
 
     def get(self, item_id: int) -> ActionItem:
         for item in self._items:
